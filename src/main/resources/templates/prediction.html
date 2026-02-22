@@ -1,0 +1,826 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Prevision de la couleur Tempo EDF pour demain, basee sur l'algorithme RTE.">
+    <title th:text="'Tempo EDF - Prevision du ' + ${dateFormatee}">Tempo EDF - Prevision</title>
+    <style>
+        /* === Design tokens 2026 === */
+        :root {
+            --bg: #f4f5f7;
+            --bg-card: #ffffff;
+            --text: #1a1a2e;
+            --text-muted: #6b7280;
+            --border: #e5e7eb;
+            --shadow: 0 1px 3px rgba(0,0,0,0.06), 0 4px 16px rgba(0,0,0,0.04);
+            --shadow-lg: 0 4px 24px rgba(0,0,0,0.08);
+            --radius: 16px;
+            --radius-sm: 8px;
+            --font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            --bleu-bg: #2563eb;
+            --bleu-text: #ffffff;
+            --blanc-bg: #e2e8f0;
+            --blanc-text: #1e293b;
+            --rouge-bg: #dc2626;
+            --rouge-text: #ffffff;
+            --actif: #10b981;
+            --inactif: #d1d5db;
+            --focus: #6366f1;
+            --warning: #f59e0b;
+            --warning-bg: #fef3c7;
+            --info-bg: #eff6ff;
+            --info-border: #bfdbfe;
+        }
+
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --bg: #0f172a;
+                --bg-card: #1e293b;
+                --text: #e2e8f0;
+                --text-muted: #94a3b8;
+                --border: #334155;
+                --shadow: 0 1px 3px rgba(0,0,0,0.2), 0 4px 16px rgba(0,0,0,0.15);
+                --shadow-lg: 0 4px 24px rgba(0,0,0,0.3);
+                --inactif: #475569;
+                --warning-bg: #422006;
+                --info-bg: #172554;
+                --info-border: #1e3a5f;
+            }
+        }
+
+        html[data-theme="dark"] {
+            --bg: #0f172a;
+            --bg-card: #1e293b;
+            --text: #e2e8f0;
+            --text-muted: #94a3b8;
+            --border: #334155;
+            --shadow: 0 1px 3px rgba(0,0,0,0.2), 0 4px 16px rgba(0,0,0,0.15);
+            --shadow-lg: 0 4px 24px rgba(0,0,0,0.3);
+            --inactif: #475569;
+            --warning-bg: #422006;
+            --info-bg: #172554;
+            --info-border: #1e3a5f;
+        }
+
+        /* === Reset & base === */
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: var(--font);
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+            min-height: 100vh;
+        }
+
+        /* === Skip link (RGAA 12.7) === */
+        .skip-link {
+            position: absolute;
+            top: -100%;
+            left: 1rem;
+            background: var(--focus);
+            color: #fff;
+            padding: 0.5rem 1rem;
+            border-radius: var(--radius-sm);
+            z-index: 1000;
+            text-decoration: none;
+            font-weight: 600;
+        }
+        .skip-link:focus { top: 1rem; }
+
+        /* === Focus visible (RGAA 10.7) === */
+        :focus-visible {
+            outline: 3px solid var(--focus);
+            outline-offset: 2px;
+            border-radius: 4px;
+        }
+
+        /* === Layout === */
+        .container {
+            max-width: 960px;
+            margin: 0 auto;
+            padding: 1.5rem;
+        }
+
+        /* === Header === */
+        header {
+            border-bottom: 1px solid var(--border);
+            padding: 1rem 0;
+        }
+        .header-inner {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 1rem;
+        }
+        .logo { font-size: 1.25rem; font-weight: 700; letter-spacing: -0.02em; }
+        .logo span { color: var(--bleu-bg); }
+
+        .theme-toggle {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            padding: 0.4rem 0.75rem;
+            cursor: pointer;
+            color: var(--text);
+            font-size: 0.875rem;
+        }
+
+        /* === Info box === */
+        .info-box {
+            background: var(--info-bg);
+            border: 1px solid var(--info-border);
+            border-radius: var(--radius);
+            padding: 1.25rem;
+            margin: 1.5rem 0;
+            font-size: 0.9rem;
+            line-height: 1.7;
+        }
+        .info-box h2 {
+            font-size: 1rem;
+            font-weight: 700;
+            margin-bottom: 0.5rem;
+        }
+        .info-box ul {
+            margin: 0.5rem 0 0 1.25rem;
+        }
+        .info-box li {
+            margin-bottom: 0.25rem;
+        }
+        .couleur-pastille {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            vertical-align: middle;
+            margin-right: 4px;
+        }
+        .couleur-pastille.bleu { background: var(--bleu-bg); }
+        .couleur-pastille.blanc { background: var(--blanc-bg); border: 1px solid var(--border); }
+        .couleur-pastille.rouge { background: var(--rouge-bg); }
+
+        /* === Hero card (couleur du jour) === */
+        .hero-card {
+            border-radius: var(--radius);
+            padding: 2.5rem 2rem;
+            text-align: center;
+            margin: 2rem 0;
+            box-shadow: var(--shadow-lg);
+            position: relative;
+        }
+        .hero-card.bleu   { background: var(--bleu-bg);  color: var(--bleu-text); }
+        .hero-card.blanc  { background: var(--blanc-bg); color: var(--blanc-text); }
+        .hero-card.rouge  { background: var(--rouge-bg); color: var(--rouge-text); }
+
+        .hero-label { font-size: 0.875rem; text-transform: uppercase; letter-spacing: 0.1em; opacity: 0.85; }
+        .hero-couleur { font-size: 3.5rem; font-weight: 800; letter-spacing: -0.03em; margin: 0.25rem 0; }
+        .hero-date { font-size: 1.125rem; opacity: 0.9; }
+        .hero-description {
+            font-size: 1rem;
+            margin-top: 0.75rem;
+            opacity: 0.9;
+        }
+        .hero-confiance {
+            display: inline-block;
+            margin-top: 1rem;
+            padding: 0.35rem 1rem;
+            border-radius: 999px;
+            font-size: 0.875rem;
+            font-weight: 600;
+        }
+        .hero-card.bleu .hero-confiance,
+        .hero-card.rouge .hero-confiance { background: rgba(255,255,255,0.2); }
+        .hero-card.blanc .hero-confiance { background: rgba(0,0,0,0.08); }
+
+        .hero-officiel {
+            margin-top: 0.75rem;
+            font-size: 0.9rem;
+            opacity: 0.85;
+        }
+
+        /* === Section titles === */
+        .section-title {
+            font-size: 1.125rem;
+            font-weight: 700;
+            margin: 2rem 0 0.25rem;
+        }
+        .section-subtitle {
+            font-size: 0.875rem;
+            color: var(--text-muted);
+            margin-bottom: 1rem;
+        }
+
+        /* === Grid de donnees === */
+        .data-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+            gap: 1rem;
+            margin: 0.5rem 0 1.5rem;
+        }
+        .data-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 1.25rem;
+            box-shadow: var(--shadow);
+        }
+        .data-card h3 {
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: var(--text-muted);
+            margin-bottom: 0.5rem;
+        }
+        .data-value {
+            font-size: 1.75rem;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+        }
+        .data-unit { font-size: 0.875rem; color: var(--text-muted); font-weight: 400; }
+        .data-detail { font-size: 0.8rem; color: var(--text-muted); margin-top: 0.25rem; }
+        .data-explain {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            margin-top: 0.5rem;
+            padding-top: 0.5rem;
+            border-top: 1px dashed var(--border);
+            line-height: 1.5;
+        }
+
+        /* === Warning box === */
+        .warning-box {
+            background: var(--warning-bg);
+            border-left: 3px solid var(--warning);
+            border-radius: var(--radius-sm);
+            padding: 0.75rem 1rem;
+            margin-top: 0.75rem;
+            font-size: 0.8rem;
+            line-height: 1.5;
+        }
+
+        /* === Arbre decisionnel === */
+        .decision-section {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 1.5rem;
+            margin: 1.5rem 0;
+            box-shadow: var(--shadow);
+        }
+        .decision-section h2 {
+            font-size: 1.125rem;
+            font-weight: 700;
+            margin-bottom: 1rem;
+        }
+
+        .decision-tree { width: 100%; overflow-x: auto; }
+        .decision-tree svg { display: block; margin: 0 auto; }
+
+        /* SVG styles */
+        .node-rect {
+            rx: 10;
+            ry: 10;
+            stroke-width: 2;
+        }
+        .node-active .node-rect {
+            stroke-width: 3;
+            filter: drop-shadow(0 2px 6px rgba(0,0,0,0.15));
+        }
+        .node-inactive { opacity: 0.35; }
+        .node-text { font-family: var(--font); font-size: 13px; fill: var(--text); }
+        .node-value { font-family: var(--font); font-size: 11px; }
+        .edge-active { stroke-width: 3; }
+        .edge-inactive { stroke-width: 1.5; opacity: 0.3; }
+        .label-oui { fill: var(--actif); font-weight: 700; font-size: 12px; }
+        .label-non { fill: var(--text-muted); font-weight: 600; font-size: 12px; }
+        .leaf-bleu   { fill: var(--bleu-bg); }
+        .leaf-blanc  { fill: var(--blanc-bg); }
+        .leaf-rouge  { fill: var(--rouge-bg); }
+        .leaf-text-light { fill: #ffffff; font-weight: 700; }
+        .leaf-text-dark  { fill: #1e293b; font-weight: 700; }
+
+        /* === Stock progress === */
+        .stock-bar-container {
+            background: var(--border);
+            border-radius: 999px;
+            height: 8px;
+            margin-top: 0.5rem;
+            overflow: hidden;
+        }
+        .stock-bar {
+            height: 100%;
+            border-radius: 999px;
+            transition: width 0.3s;
+        }
+        .stock-bar.rouge { background: var(--rouge-bg); }
+        .stock-bar.blanc { background: var(--blanc-bg); border: 1px solid var(--border); }
+
+        /* === Date form === */
+        .date-form {
+            display: flex;
+            gap: 0.5rem;
+            align-items: end;
+            flex-wrap: wrap;
+            margin: 1.5rem 0;
+        }
+        .date-form label {
+            font-size: 0.875rem;
+            font-weight: 600;
+            display: block;
+            margin-bottom: 0.25rem;
+        }
+        .date-form input[type="date"] {
+            padding: 0.5rem 0.75rem;
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            background: var(--bg-card);
+            color: var(--text);
+            font-size: 0.9rem;
+        }
+        .date-form button {
+            padding: 0.5rem 1.25rem;
+            background: var(--bleu-bg);
+            color: #fff;
+            border: none;
+            border-radius: var(--radius-sm);
+            font-weight: 600;
+            cursor: pointer;
+            font-size: 0.9rem;
+        }
+        .date-form button:hover { opacity: 0.9; }
+
+        /* === Table (RGAA 5.1) === */
+        .data-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.875rem;
+        }
+        .data-table caption {
+            text-align: left;
+            font-weight: 700;
+            margin-bottom: 0.5rem;
+            font-size: 1rem;
+        }
+        .data-table th, .data-table td {
+            padding: 0.6rem 0.75rem;
+            text-align: left;
+            border-bottom: 1px solid var(--border);
+        }
+        .data-table th {
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--text-muted);
+        }
+
+        /* === Footer === */
+        footer {
+            border-top: 1px solid var(--border);
+            padding: 1.5rem 0;
+            margin-top: 3rem;
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            text-align: center;
+        }
+        footer a { color: var(--bleu-bg); text-decoration: none; }
+        footer a:hover { text-decoration: underline; }
+
+        /* === Responsive === */
+        @media (max-width: 640px) {
+            .hero-couleur { font-size: 2.5rem; }
+            .data-value { font-size: 1.35rem; }
+            .container { padding: 1rem; }
+        }
+    </style>
+</head>
+<body>
+    <!-- Skip link (RGAA 12.7) -->
+    <a href="#contenu-principal" class="skip-link">Aller au contenu principal</a>
+
+    <!-- Header (RGAA 9.2 landmark) -->
+    <header role="banner">
+        <div class="container header-inner">
+            <div class="logo"><span>Tempo</span> EDF - Prevision</div>
+            <button type="button" class="theme-toggle" id="theme-toggle"
+                    aria-label="Basculer entre le mode clair et sombre">
+                Mode sombre
+            </button>
+        </div>
+    </header>
+
+    <!-- Main content (RGAA 9.2, 12.6) -->
+    <main id="contenu-principal" role="main" class="container">
+
+        <!-- Date selector (RGAA 11.1) -->
+        <form class="date-form" method="get" th:action="@{/prediction/}">
+            <div>
+                <label for="date-input">Choisir une date</label>
+                <input type="date" id="date-input" name="date"
+                       th:value="${prediction.date()}"
+                       aria-describedby="date-help">
+                <span id="date-help" class="data-detail">Format : AAAA-MM-JJ</span>
+            </div>
+            <button type="submit" id="btn-predict">Voir la prevision</button>
+        </form>
+
+        <!-- Hero card : resultat principal -->
+        <section aria-label="Resultat de la prevision">
+            <div class="hero-card" th:classappend="${classeCouleur}">
+                <p class="hero-label">Prevision pour</p>
+                <p class="hero-date" th:text="${dateFormatee}">lundi 23 fevrier 2026</p>
+                <p class="hero-couleur">
+                    <!-- RGAA 3.1 : la couleur est accompagnee du texte -->
+                    Jour <span th:text="${prediction.couleurPredite().libelle()}">Bleu</span>
+                </p>
+                <p class="hero-description" th:if="${prediction.couleurPredite().libelle() == 'Bleu'}">
+                    Tarif le plus avantageux - la demande electrique est moderee.
+                </p>
+                <p class="hero-description" th:if="${prediction.couleurPredite().libelle() == 'Blanc'}">
+                    Tarif intermediaire - la demande electrique est soutenue.
+                </p>
+                <p class="hero-description" th:if="${prediction.couleurPredite().libelle() == 'Rouge'}">
+                    Tarif le plus eleve - la demande electrique est tres forte.
+                </p>
+                <p class="hero-confiance">
+                    Confiance : <span th:text="${#numbers.formatDecimal(prediction.confiance() * 100, 0, 0)}">75</span>%
+                </p>
+                <p class="hero-officiel" th:if="${prediction.couleurOfficielleDisponible()}">
+                    Couleur officielle EDF :
+                    <strong th:text="${prediction.couleurOfficielle().libelle()}">Bleu</strong>
+                    <span th:if="${prediction.correspondAuResultatOfficiel()}"> - Concordant</span>
+                    <span th:unless="${prediction.correspondAuResultatOfficiel()}"> - Divergent</span>
+                </p>
+            </div>
+        </section>
+
+        <!-- Encart explicatif pour les non-inities -->
+        <div class="info-box" role="note" aria-label="Explication du systeme Tempo">
+            <h2>Comment fonctionne Tempo ?</h2>
+            <p>
+                L'option Tempo d'EDF propose un tarif qui varie selon la couleur du jour.
+                Chaque annee (du 1er septembre au 31 aout), EDF attribue une couleur a chaque journee :
+            </p>
+            <ul>
+                <li><span class="couleur-pastille bleu" aria-hidden="true"></span> <strong>Bleu</strong> (300 jours) : tarif le plus bas, quand la demande est faible</li>
+                <li><span class="couleur-pastille blanc" aria-hidden="true"></span> <strong>Blanc</strong> (43 jours) : tarif moyen, quand la demande est soutenue</li>
+                <li><span class="couleur-pastille rouge" aria-hidden="true"></span> <strong>Rouge</strong> (22 jours) : tarif le plus eleve, quand la demande est forte (vagues de froid)</li>
+            </ul>
+            <p style="margin-top:0.5rem;">
+                La couleur est determinee la veille par RTE (gestionnaire du reseau electrique) en fonction de
+                la <strong>tension sur le reseau</strong> : plus la consommation electrique est elevee par rapport
+                a la production disponible, plus le risque de jour rouge ou blanc augmente.
+            </p>
+        </div>
+
+        <!-- Donnees detaillees -->
+        <section aria-label="Analyse de la demande electrique">
+            <h2 class="section-title">Analyse de la demande</h2>
+            <p class="section-subtitle">
+                Ces indicateurs mesurent la tension sur le reseau electrique et determinent la couleur du jour.
+            </p>
+            <div class="data-grid">
+                <div class="data-card">
+                    <h3>Demande nette sur le reseau</h3>
+                    <p class="data-value">
+                        <span th:text="${#numbers.formatDecimal(prediction.consommationNette().valeurMW(), 0, 0)}">42150</span>
+                        <span class="data-unit">MW</span>
+                    </p>
+                    <p class="data-detail">
+                        Consommation <span th:text="${#numbers.formatDecimal(prediction.consommationNette().consommationMW(), 0, 0)}">50000</span>
+                        - Eolien <span th:text="${#numbers.formatDecimal(prediction.consommationNette().eolienMW(), 0, 0)}">5000</span>
+                        - Solaire <span th:text="${#numbers.formatDecimal(prediction.consommationNette().solaireMW(), 0, 0)}">2000</span> MW
+                    </p>
+                    <p class="data-detail" th:if="${prediction.consommationNette().estPrevision()}">
+                        (donnees previsionnelles)
+                    </p>
+                    <p class="data-explain">
+                        C'est la quantite d'electricite que la France doit produire avec ses centrales pilotables
+                        (nucleaire, gaz, hydraulique), une fois deduite la production eolienne et solaire
+                        qu'on ne controle pas. Plus ce chiffre est eleve, plus le reseau est sous tension.
+                    </p>
+                </div>
+                <div class="data-card">
+                    <h3>Indice de tension (Cstd)</h3>
+                    <p class="data-value" th:text="${#numbers.formatDecimal(cstd, 1, 2)}">-1.81</p>
+                    <p class="data-detail">Score standardise de la demande nette</p>
+                    <p class="data-explain">
+                        La demande nette est convertie en un score standardise
+                        pour pouvoir la comparer aux seuils. Un score negatif
+                        signifie une demande faible (jour bleu probable).
+                        Un score eleve (&gt;2) signifie une forte tension (jour blanc ou rouge probable).
+                    </p>
+                </div>
+                <div class="data-card">
+                    <h3>Seuil 1 : jour non-bleu ?</h3>
+                    <p class="data-value" th:text="${#numbers.formatDecimal(seuilBR, 1, 2)}">1.29</p>
+                    <p class="data-detail">
+                        Indice de tension :
+                        <strong th:text="${franchitBR} ? 'AU-DESSUS - jour non-bleu' : 'EN-DESSOUS - jour bleu'"
+                                th:style="${franchitBR} ? 'color:var(--warning)' : 'color:var(--actif)'">EN-DESSOUS</strong>
+                    </p>
+                    <p class="data-explain">
+                        Si l'indice de tension depasse ce seuil, le jour ne sera pas bleu.
+                        Ce seuil baisse au fil de la saison et quand le stock de jours
+                        blancs et rouges est encore eleve (il faut les ecouler).
+                    </p>
+                </div>
+                <div class="data-card">
+                    <h3>Seuil 2 : jour rouge ?</h3>
+                    <p class="data-value" th:text="${#numbers.formatDecimal(seuilR, 1, 2)}">1.49</p>
+                    <p class="data-detail">
+                        Indice de tension :
+                        <strong th:text="${franchitR} ? 'AU-DESSUS - candidat rouge' : 'EN-DESSOUS - pas rouge'"
+                                th:style="${franchitR} ? 'color:var(--rouge-bg)' : 'color:var(--actif)'">EN-DESSOUS</strong>
+                    </p>
+                    <p class="data-explain">
+                        Si l'indice de tension depasse aussi ce second seuil, le jour sera rouge
+                        (sous reserve des contraintes : periode nov-mars, pas le week-end, max 5 consecutifs).
+                    </p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Stock de jours restants -->
+        <section aria-label="Stock de jours restants a placer">
+            <h2 class="section-title">Jours restants a placer cette saison</h2>
+            <p class="section-subtitle">
+                EDF doit obligatoirement placer tous les jours rouges et blancs avant leurs echeances respectives.
+                Quand le stock est encore eleve a l'approche de la date limite, les seuils baissent automatiquement
+                pour faciliter leur ecoulement.
+            </p>
+            <div class="data-grid">
+                <div class="data-card">
+                    <h3>Jours rouges restants</h3>
+                    <p class="data-value">
+                        <span th:text="${stock.restantsRouge()}">13</span>
+                        <span class="data-unit">/ 22</span>
+                    </p>
+                    <div class="stock-bar-container" role="progressbar"
+                         th:aria-valuenow="${22 - stock.restantsRouge()}"
+                         aria-valuemin="0" aria-valuemax="22"
+                         th:aria-label="'Jours rouges places : ' + ${22 - stock.restantsRouge()} + ' sur 22'">
+                        <div class="stock-bar rouge"
+                             th:style="'width:' + ${(22 - stock.restantsRouge()) * 100 / 22} + '%'"></div>
+                    </div>
+                    <p class="data-detail" th:text="${22 - stock.restantsRouge()} + ' deja places sur 22'">9 deja places sur 22</p>
+                    <p class="data-explain">
+                        Les jours rouges ne peuvent etre places qu'<strong>entre le 1er novembre et le 31 mars</strong>,
+                        uniquement en semaine (pas le week-end) et pas plus de 5 jours rouges consecutifs.
+                    </p>
+                    <p class="data-detail" th:if="${estDansPeriodeRouge}">
+                        Date limite : 31 mars
+                        (<span th:text="${joursAvantFinRouge}">37</span> jours restants dont
+                        <span th:text="${joursEligiblesRougeRestants}">25</span> jours ouvres eligibles)
+                    </p>
+                    <p class="data-detail" th:unless="${estDansPeriodeRouge}">
+                        Hors periode rouge (nov-mars) : aucun jour rouge ne peut etre place actuellement.
+                    </p>
+                    <div class="warning-box" th:if="${alerteRouge}">
+                        <strong>Stock serre :</strong>
+                        il reste <span th:text="${stock.restantsRouge()}">13</span> jours rouges a placer
+                        sur seulement <span th:text="${joursEligiblesRougeRestants}">25</span> jours ouvres eligibles.
+                        La probabilite de jours rouges augmente fortement a l'approche de l'echeance.
+                    </div>
+                </div>
+                <div class="data-card">
+                    <h3>Jours blancs restants</h3>
+                    <p class="data-value">
+                        <span th:text="${stock.restantsBlanc()}">11</span>
+                        <span class="data-unit">/ 43</span>
+                    </p>
+                    <div class="stock-bar-container" role="progressbar"
+                         th:aria-valuenow="${43 - stock.restantsBlanc()}"
+                         aria-valuemin="0" aria-valuemax="43"
+                         th:aria-label="'Jours blancs places : ' + ${43 - stock.restantsBlanc()} + ' sur 43'">
+                        <div class="stock-bar blanc"
+                             th:style="'width:' + ${(43 - stock.restantsBlanc()) * 100 / 43} + '%'"></div>
+                    </div>
+                    <p class="data-detail" th:text="${43 - stock.restantsBlanc()} + ' deja places sur 43'">32 deja places sur 43</p>
+                    <p class="data-explain">
+                        Les jours blancs peuvent etre places <strong>toute l'annee</strong> (du 1er septembre au 31 aout),
+                        sauf le dimanche.
+                    </p>
+                    <p class="data-detail">
+                        Date limite : 31 aout
+                        (<span th:text="${joursAvantFinBlanc}">190</span> jours restants dont
+                        <span th:text="${joursEligiblesBlancRestants}">162</span> jours eligibles)
+                    </p>
+                    <div class="warning-box" th:if="${alerteBlanc}">
+                        <strong>Stock serre :</strong>
+                        il reste <span th:text="${stock.restantsBlanc()}">11</span> jours blancs a placer
+                        sur <span th:text="${joursEligiblesBlancRestants}">162</span> jours eligibles.
+                        La probabilite de jours blancs augmente.
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Arbre decisionnel visuel (RGAA 1.1 : SVG avec aria-label + desc) -->
+        <section class="decision-section" aria-label="Arbre de decision de l'algorithme">
+            <h2>Comment l'algorithme choisit la couleur</h2>
+            <p class="data-detail" style="margin-bottom:1rem;">
+                L'algorithme compare l'indice de tension (Cstd) a deux seuils successifs.
+                Le chemin <strong style="color:var(--actif)">en vert</strong> est le chemin suivi aujourd'hui.
+            </p>
+
+            <div class="decision-tree">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 420" width="100%" height="auto"
+                     role="img"
+                     th:aria-label="'Arbre de decision : l indice de tension de ' + ${#numbers.formatDecimal(cstd, 1, 2)} + (${franchitBR} ? ' depasse le seuil 1 de ' + ${#numbers.formatDecimal(seuilBR, 1, 2)} : ' ne depasse pas le seuil 1 de ' + ${#numbers.formatDecimal(seuilBR, 1, 2)}) + '. Resultat : jour ' + ${prediction.couleurPredite().libelle()} + '.'">
+                    <desc th:text="'Decision algorithmique pour le ' + ${dateFormatee} + ' : ' + ${prediction.couleurPredite().libelle()}">
+                        Arbre de decision Tempo
+                    </desc>
+
+                    <!-- Noeud 1 : Cstd vs Seuil BR -->
+                    <g class="node-active">
+                        <rect class="node-rect" x="200" y="10" width="320" height="56"
+                              fill="var(--bg-card)" stroke="var(--actif)"/>
+                        <text class="node-text" x="360" y="32" text-anchor="middle" font-weight="600">
+                            Tension > Seuil 1 (non-bleu) ?
+                        </text>
+                        <text class="node-value" x="360" y="52" text-anchor="middle" fill="var(--text-muted)">
+                            <tspan th:text="${#numbers.formatDecimal(cstd, 1, 2)}">-1.81</tspan>
+                            &gt;
+                            <tspan th:text="${#numbers.formatDecimal(seuilBR, 1, 2)}">1.29</tspan> ?
+                        </text>
+                    </g>
+
+                    <!-- Branche NON → BLEU (droite) -->
+                    <line x1="520" y1="38" x2="620" y2="38"
+                          stroke="var(--actif)" th:stroke="${franchitBR} ? 'var(--inactif)' : 'var(--actif)'"
+                          th:class="${franchitBR} ? 'edge-inactive' : 'edge-active'"/>
+                    <text x="570" y="30" text-anchor="middle" class="label-non"
+                          th:class="${franchitBR} ? 'label-non' : 'label-oui'">NON</text>
+                    <g th:class="${franchitBR} ? 'node-inactive' : 'node-active'">
+                        <rect class="node-rect leaf-bleu" x="620" y="18" width="90" height="40"/>
+                        <text class="leaf-text-light" x="665" y="44" text-anchor="middle" font-size="15">BLEU</text>
+                    </g>
+
+                    <!-- Branche OUI → Noeud 2 (bas) -->
+                    <line x1="360" y1="66" x2="360" y2="130"
+                          stroke="var(--actif)" th:stroke="${franchitBR} ? 'var(--actif)' : 'var(--inactif)'"
+                          th:class="${franchitBR} ? 'edge-active' : 'edge-inactive'"/>
+                    <text x="372" y="100" class="label-oui"
+                          th:class="${franchitBR} ? 'label-oui' : 'label-non'">OUI</text>
+
+                    <!-- Noeud 2 : Cstd vs Seuil Rouge -->
+                    <g th:class="${franchitBR} ? 'node-active' : 'node-inactive'">
+                        <rect class="node-rect" x="200" y="130" width="320" height="56"
+                              fill="var(--bg-card)" stroke="var(--actif)"
+                              th:stroke="${franchitBR} ? 'var(--actif)' : 'var(--inactif)'"/>
+                        <text class="node-text" x="360" y="152" text-anchor="middle" font-weight="600">
+                            Tension > Seuil 2 (rouge) ?
+                        </text>
+                        <text class="node-value" x="360" y="172" text-anchor="middle" fill="var(--text-muted)">
+                            <tspan th:text="${#numbers.formatDecimal(cstd, 1, 2)}">-1.81</tspan>
+                            &gt;
+                            <tspan th:text="${#numbers.formatDecimal(seuilR, 1, 2)}">1.49</tspan> ?
+                        </text>
+                    </g>
+
+                    <!-- Branche NON du noeud 2 → BLANC (droite) -->
+                    <line x1="520" y1="158" x2="620" y2="158"
+                          stroke="var(--inactif)"
+                          th:stroke="${franchitBR and not franchitR} ? 'var(--actif)' : 'var(--inactif)'"
+                          th:class="${franchitBR and not franchitR} ? 'edge-active' : 'edge-inactive'"/>
+                    <text x="570" y="150" text-anchor="middle" class="label-non">NON</text>
+                    <g th:class="${franchitBR and not franchitR} ? 'node-active' : 'node-inactive'">
+                        <rect class="node-rect leaf-blanc" x="620" y="138" width="90" height="40"/>
+                        <text class="leaf-text-dark" x="665" y="164" text-anchor="middle" font-size="15">BLANC</text>
+                    </g>
+
+                    <!-- Branche OUI du noeud 2 → Noeud 3 (bas) -->
+                    <line x1="360" y1="186" x2="360" y2="250"
+                          stroke="var(--inactif)"
+                          th:stroke="${franchitBR and franchitR} ? 'var(--actif)' : 'var(--inactif)'"
+                          th:class="${franchitBR and franchitR} ? 'edge-active' : 'edge-inactive'"/>
+                    <text x="372" y="220"
+                          th:class="${franchitBR and franchitR} ? 'label-oui' : 'label-non'">OUI</text>
+
+                    <!-- Noeud 3 : Contraintes rouges -->
+                    <g th:class="${franchitBR and franchitR} ? 'node-active' : 'node-inactive'">
+                        <rect class="node-rect" x="200" y="250" width="320" height="56"
+                              fill="var(--bg-card)" stroke="var(--actif)"
+                              th:stroke="${franchitBR and franchitR} ? 'var(--actif)' : 'var(--inactif)'"/>
+                        <text class="node-text" x="360" y="272" text-anchor="middle" font-weight="600">
+                            Contraintes respectees ?
+                        </text>
+                        <text class="node-value" x="360" y="292" text-anchor="middle" fill="var(--text-muted)">
+                            Periode nov-mars, semaine, max 5 consecutifs, stock &gt; 0
+                        </text>
+                    </g>
+
+                    <!-- Branche NON du noeud 3 → BLANC (droite) -->
+                    <line x1="520" y1="278" x2="620" y2="278"
+                          stroke="var(--inactif)"
+                          th:class="'edge-inactive'"/>
+                    <text x="570" y="270" text-anchor="middle" class="label-non">NON</text>
+                    <g th:class="${prediction.couleurPredite().libelle() == 'Blanc' and franchitR} ? 'node-active' : 'node-inactive'">
+                        <rect class="node-rect leaf-blanc" x="620" y="258" width="90" height="40"/>
+                        <text class="leaf-text-dark" x="665" y="284" text-anchor="middle" font-size="15">BLANC</text>
+                    </g>
+
+                    <!-- Branche OUI du noeud 3 → ROUGE (bas) -->
+                    <line x1="360" y1="306" x2="360" y2="360"
+                          stroke="var(--inactif)"
+                          th:stroke="${prediction.couleurPredite().libelle() == 'Rouge'} ? 'var(--actif)' : 'var(--inactif)'"
+                          th:class="${prediction.couleurPredite().libelle() == 'Rouge'} ? 'edge-active' : 'edge-inactive'"/>
+                    <text x="372" y="340"
+                          th:class="${prediction.couleurPredite().libelle() == 'Rouge'} ? 'label-oui' : 'label-non'">OUI</text>
+                    <g th:class="${prediction.couleurPredite().libelle() == 'Rouge'} ? 'node-active' : 'node-inactive'">
+                        <rect class="node-rect leaf-rouge" x="315" y="360" width="90" height="44"/>
+                        <text class="leaf-text-light" x="360" y="388" text-anchor="middle" font-size="16">ROUGE</text>
+                    </g>
+                </svg>
+            </div>
+        </section>
+
+        <!-- Tableau recapitulatif (RGAA 5.1, 5.7) -->
+        <section aria-label="Tableau recapitulatif des donnees">
+            <div class="decision-section">
+                <table class="data-table">
+                    <caption>Recapitulatif technique des parametres</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">Parametre</th>
+                            <th scope="col">Valeur</th>
+                            <th scope="col">Explication</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>Jour Tempo</td>
+                            <td th:text="${prediction.seuils() != null} ? ${prediction.seuils().jourTempo()} : '-'">176</td>
+                            <td>Numero du jour dans la saison Tempo (depuis le 1er septembre)</td>
+                        </tr>
+                        <tr>
+                            <td>Demande nette</td>
+                            <td><span th:text="${#numbers.formatDecimal(prediction.consommationNette().valeurMW(), 0, 0)}">42150</span> MW</td>
+                            <td>Consommation nationale moins la production eolienne et solaire</td>
+                        </tr>
+                        <tr>
+                            <td>Indice de tension (Cstd)</td>
+                            <td th:text="${#numbers.formatDecimal(cstd, 1, 4)}">-1.8056</td>
+                            <td>Score standardise : (demande nette - 46 050) / 2 160</td>
+                        </tr>
+                        <tr>
+                            <td>Seuil 1 (non-bleu)</td>
+                            <td th:text="${#numbers.formatDecimal(seuilBR, 1, 4)}">1.2870</td>
+                            <td>Au-dessus, le jour n'est pas bleu (blanc ou rouge)</td>
+                        </tr>
+                        <tr>
+                            <td>Seuil 2 (rouge)</td>
+                            <td th:text="${#numbers.formatDecimal(seuilR, 1, 4)}">1.4920</td>
+                            <td>Au-dessus, le jour est rouge (si contraintes OK)</td>
+                        </tr>
+                        <tr>
+                            <td>Stock rouges</td>
+                            <td th:text="${stock.restantsRouge()}">13</td>
+                            <td th:text="${stock.restantsRouge()} + ' restants sur 22 (a placer avant le 31 mars, en semaine)'">13 restants sur 22</td>
+                        </tr>
+                        <tr>
+                            <td>Stock blancs</td>
+                            <td th:text="${stock.restantsBlanc()}">11</td>
+                            <td th:text="${stock.restantsBlanc()} + ' restants sur 43 (a placer avant le 31 aout, sauf dimanche)'">11 restants sur 43</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Footer (RGAA 9.2) -->
+    <footer role="contentinfo">
+        <div class="container">
+            <p>
+                Prevision basee sur l'algorithme RTE (indice 2 du 07/01/2025) -
+                Donnees : <a href="https://odre.opendatasoft.com" target="_blank" rel="noopener">ODRE eCO2mix</a>
+                | <a href="https://api-commerce.edf.fr" target="_blank" rel="noopener">EDF Commerce (Tempo)</a>
+                | <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a>
+            </p>
+            <p style="margin-top:0.5rem;">Ce programme fournit une estimation. Seule la couleur publiee par EDF fait foi.</p>
+        </div>
+    </footer>
+
+    <!-- Theme toggle script -->
+    <script>
+        document.getElementById('theme-toggle').addEventListener('click', function() {
+            var html = document.documentElement;
+            var isDark = html.getAttribute('data-theme') === 'dark';
+            html.setAttribute('data-theme', isDark ? 'light' : 'dark');
+            this.textContent = isDark ? 'Mode sombre' : 'Mode clair';
+        });
+
+        document.getElementById('btn-predict').addEventListener('click', function(e) {
+            e.preventDefault();
+            var date = document.getElementById('date-input').value;
+            if (date) {
+                window.location.href = '/prediction/' + date;
+            }
+        });
+    </script>
+</body>
+</html>

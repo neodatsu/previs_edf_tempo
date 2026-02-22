@@ -1,0 +1,66 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: prevision-tempo
+  threads:
+    virtual:
+      enabled: true
+  cache:
+    type: caffeine
+    caffeine:
+      spec: maximumSize=100,expireAfterWrite=30m
+  thymeleaf:
+    cache: true
+    encoding: UTF-8
+
+# Configuration des APIs externes
+api:
+  odre:
+    base-url: https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets
+    dataset-realtime: eco2mix-national-tr
+    dataset-consolidated: eco2mix-national-cons-def
+    timeout: 30s
+  open-meteo:
+    base-url: https://api.open-meteo.com/v1
+    latitude: 46.2276
+    longitude: 2.2137
+    timezone: Europe/Paris
+    timeout: 15s
+  tempo:
+    base-url: https://api-commerce.edf.fr
+    timeout: 15s
+
+# Paramètres de l'algorithme RTE (indice 2 du 07/01/2025)
+algorithme:
+  normalisation:
+    moyenne: 46050
+    ecart-type: 2160
+    gamma: -0.1176
+    kappa: 8.3042
+  seuils:
+    rouge:
+      a: 3.15
+      b: -0.010
+      c: -0.031
+    blanc-rouge:
+      a: 4.00
+      b: -0.015
+      c: -0.026
+  contraintes:
+    jours-rouges-max: 22
+    jours-blancs-max: 43
+    rouges-consecutifs-max: 5
+
+# Planification des tâches quotidiennes
+# RTE publie sa prévision vers 7h-7h30, EDF fait l'annonce contractuelle vers 11h
+scheduler:
+  prediction-principale:
+    cron: "0 0 8 * * *"
+  verification:
+    cron: "0 30 11 * * *"
+
+logging:
+  level:
+    fr.tempo.prevision: DEBUG
